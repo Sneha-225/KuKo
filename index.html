@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KuKo</title>
+
+<!-- 1. HOW IT LOOKS -->
+<style>
+  :root {
+    --accent: #e86c0d;      /* CHANGE ME: main colour */
+    --page: #f5f5f2;
+    --ink: #1c1c1a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100dvh; display: flex; flex-direction: column;
+    max-width: 640px; margin-inline: auto; padding: 20px;
+    background: var(--page); color: var(--ink);
+    font: 17px/1.5 system-ui, sans-serif;
+  }
+  h1 { font-size: 24px; margin: 0 0 16px; }
+  #messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .bubble { max-width: 80%; padding: 10px 14px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .user { align-self: flex-end; background: var(--accent); color: white; }
+  .model { align-self: flex-start; background: white; }
+  form { display: flex; gap: 8px; padding-top: 16px; }
+  input { flex: 1; min-width: 0; padding: 12px 14px; font: inherit; border: 1px solid #8a8a84; border-radius: 12px; }
+  button { padding: 12px 18px; font: inherit; border: 0; border-radius: 12px; background: var(--accent); color: white; cursor: pointer; }
+  button:disabled { opacity: .5; }
+</style>
+</head>
+
+<!-- 2. WHAT IS ON THE PAGE -->
+<body>
+  <h1>KuKo</h1> <!-- CHANGE ME: title -->
+  <div id="messages" aria-live="polite"></div>
+  <form id="form">
+    <input id="input" aria-label="Your message" placeholder="Type a message" autocomplete="off" required maxlength="1000">
+    <button id="send">Send</button>
+  </form>
+
+<!-- 3. WHAT IT DOES -->
+<script>
+  const messages = document.getElementById("messages");
+  const form = document.getElementById("form");
+  const input = document.getElementById("input");
+  const send = document.getElementById("send");
+
+  // Adds one bubble to the chat. who is "user" or "model".
+  function addBubble(who, text) {
+    const bubble = document.createElement("div");
+    bubble.className = "bubble " + who;
+    bubble.textContent = text;
+    messages.append(bubble);
+    messages.scrollTop = messages.scrollHeight;
+    return bubble;
+  }
+
+  // PRETEND reply for now. In Step 3 this will ask Gemini.
+   const history = [];
+  async function getReply(text) {
+    history.push({ role: "user", text });
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: history.slice(-21) })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      history.push({ role: "model", text: data.reply.slice(0, 4000) });
+      return data.reply;
+    } catch (error) {
+      history.pop();
+      throw error;
+    }
+  }
+
+  // Runs each time you press Send.
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    addBubble("user", text);
+    input.value = "";
+    send.disabled = true;
+    const bubble = addBubble("model", "Thinking…");
+    try {
+      bubble.textContent = await getReply(text);
+    } catch (error) {
+      bubble.textContent = "Something went wrong. Please try again.";
+    }
+    send.disabled = false;
+    input.focus();
+  });
+
+  addBubble("model", "Hi! What are you working on today?"); // CHANGE ME: first message
+</script>
+</body>
+</html>
