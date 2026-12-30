@@ -21,7 +21,7 @@ const ears = (() => {
     const mine = (session = { done: null, cancelled: false });
     const context = new AudioContext(); context.resume(); // must start at the moment of the tap, or browsers keep it silent
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
     catch (error) { context.close(); throw error; }
     const stopMic = () => stream.getTracks().forEach((t) => t.stop());
     if (mine.cancelled) { stopMic(); context.close(); return null; }
@@ -29,18 +29,23 @@ const ears = (() => {
     const recorder = new MediaRecorder(stream), parts = [], samples = new Float32Array(1024);
     recorder.ondataavailable = (e) => parts.push(e.data);
     const ended = new Promise((r) => (recorder.onstop = r));
-    let heard = false, voiceAt = 0, room = 0.004; const start = performance.now();
+    let heard = false, voiceAt = 0, room = null, loudest = 0; const start = performance.now();
     recorder.start();
     const timer = setInterval(() => {
       meter.getFloatTimeDomainData(samples);
       const level = Math.sqrt(samples.reduce((s, x) => s + x * x, 0) / samples.length), t = performance.now();
-      if (level > Math.max(0.011, room * 2.6)) { heard = true; voiceAt = t; } else room += (level - room) * 0.05;
-      onLevel(Math.min(1, level * 9));
+      // learn how loud the room is: follow it down quickly and up slowly, so quiet microphones work too
+      room = room === null ? level : room + (level - room) * (level < room ? 0.3 : 0.006);
+      loudest = Math.max(loudest, level);
+      if (level > Math.max(0.003, room * 2.6)) { heard = true; voiceAt = t; }
+      onLevel(Math.min(1, level / Math.max(0.03, loudest)));
       if ((heard && t - voiceAt > QUIET_FOR) || (!heard && t - start > GIVE_UP) || t - start > LONGEST) mine.done();
     }, 60);
     mine.done = () => { if (recorder.state !== "inactive") recorder.stop(); };
     await ended; clearInterval(timer); stopMic(); onLevel(0);
-    try { return heard && !mine.cancelled ? await toWav(new Blob(parts, { type: recorder.mimeType }), context) : null; }
+    // a completely silent microphone is a different problem from nobody speaking
+    if (!mine.cancelled && loudest < 0.0002) { context.close(); throw Object.assign(new Error("silent microphone"), { name: "SilentMicError" }); }
+    try { return (heard || loudest > 0.003) && !mine.cancelled ? await toWav(new Blob(parts, { type: recorder.mimeType }), context) : null; }
     finally { context.close(); }
   }
   return {

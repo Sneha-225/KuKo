@@ -461,7 +461,7 @@
     input.value = ""; input.placeholder = "I'm listening…"; send.disabled = true; kuko.wake(); kuko.feel("curious"); note(520, 0.12);
     let sound = null, problem = "";
     try { sound = await ears.listen((loud) => form.style.setProperty("--loud", loud.toFixed(2))); if (!sound) problem = "I didn't hear anything. Tap the microphone and try again."; }
-    catch (error) { problem = error.name === "NotAllowedError" ? "I need the microphone to hear you. Allow it next to the web address." : "I can't find a microphone."; }
+    catch (error) { problem = error.name === "NotAllowedError" ? "I need the microphone to hear you. Allow it next to the web address." : error.name === "SilentMicError" ? "Your microphone is silent. Check which one your computer is using." : "I can't reach your microphone. Is another app using it?"; }
     form.classList.remove("hearing"); mic.setAttribute("aria-label", "Speak your message");
     let text = "";
     if (sound && current === chat) {
@@ -470,7 +470,7 @@
         const response = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audio: sound }) });
         const data = await response.json(); if (!response.ok) throw new Error(data.error);
         text = data.text; if (!text) problem = "I couldn't catch that. Try once more?";
-      } catch { problem = "I couldn't catch that. Try once more?"; }
+      } catch (error) { problem = /^KuKo /.test(error.message) ? error.message : "I couldn't write that down just now. Please try again in a moment."; }
       mic.disabled = false;
     }
     input.placeholder = EMPTY;

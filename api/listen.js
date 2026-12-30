@@ -10,7 +10,7 @@ export async function POST(request) {
     return Response.json({ error: "Bad request" }, { status: 400 });
   }
   try {
-    const answer = await fetch(URL, {
+    const ask = () => fetch(URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
       body: JSON.stringify({
@@ -23,8 +23,15 @@ export async function POST(request) {
           responseSchema: { type: "OBJECT", properties: { text: { type: "STRING" } }, required: ["text"] },
         },
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(12000),
     });
+    // Gemini is sometimes busy or slow, so try up to three times
+    let answer;
+    for (let turn = 1; turn <= 3; turn++) {
+      try { answer = await ask(); } catch (error) { if (turn === 3) throw error; continue; }
+      if (answer.status < 500 || turn === 3) break;
+      await new Promise((r) => setTimeout(r, turn * 700));
+    }
     if (answer.status === 429) return Response.json({ error: "KuKo is out of free messages. Try again later." }, { status: 429 });
     if (!answer.ok) throw new Error("Gemini returned " + answer.status);
     const data = await answer.json();
