@@ -1,6 +1,7 @@
 // This runs on the server, not in the browser, so the key stays secret.
-const MODEL = "gemini-3.1-flash-lite";
-const URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+// The second model steps in when the first one is busy, slow or out of free messages
+const MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
+const urlOf = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
 // CHANGE ME: KuKo's personality
 const PERSONALITY = `You are KuKo, a tiny clay doll who lives on top of a message box: warm, calm, curious, gently funny.
@@ -39,7 +40,7 @@ export async function POST(request) {
 
   // 2. Ask Gemini
   try {
-    const ask = () => fetch(URL, {
+    const ask = (model) => fetch(urlOf(model), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -52,9 +53,13 @@ export async function POST(request) {
       }),
       signal: AbortSignal.timeout(9000),
     });
-    // Gemini is sometimes slow or busy: if so, ask once more
-    let answer = await ask().catch(() => null);
-    if (!answer || answer.status >= 500) answer = await ask();
+    let answer = null;
+    for (const model of [MODELS[0], MODELS[1], MODELS[0]]) {
+      const next = await ask(model).catch(() => null);
+      answer = next ?? answer;
+      if (next && next.status !== 429 && next.status < 500) break;
+    }
+    if (!answer) throw new Error("Gemini did not answer in time");
     if (answer.status === 429) {
       return Response.json({ error: "KuKo is out of free messages. Try again later." }, { status: 429 });
     }

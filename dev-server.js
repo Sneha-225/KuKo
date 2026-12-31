@@ -3,8 +3,9 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { POST as chat } from "./api/chat.js";
 import { POST as listen } from "./api/listen.js";
+import { POST as ears } from "./api/ears.js";
 
-const api = { "/api/chat": chat, "/api/listen": listen };
+const api = { "/api/chat": chat, "/api/listen": listen, "/api/ears": ears };
 
 process.loadEnvFile(new URL(".env.local", import.meta.url));
 

@@ -82,6 +82,7 @@
   #mic:hover { background: #f5eee8; } #mic:disabled { opacity: .35; cursor: default; } #mic[hidden] { display: none; }
   #mic svg { position: relative; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   #mic .stop { display: none; fill: currentColor; }
+  .hearing #input { color: #94877f; } #input { transition: color .35s ease; } /* light while you speak, dark once it is checked */
   .hearing #mic { background: #c4573c; color: #fff; } .hearing #mic .stop { display: block; } .hearing #mic .talk { display: none; }
   .hearing #mic::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #c4573c; opacity: .22; transform: scale(calc(1 + var(--loud, 0) * .9)); transition: transform .08s linear; }
   #hint { min-height: 0; margin: 0; text-align: center; color: var(--quiet); font-size: 14px; } #hint:not(:empty) { padding-top: 10px; }
@@ -437,15 +438,17 @@
   // KuKo reads along while you type
   const ruler = document.createElement("canvas").getContext("2d");
   let typing = 0;
+  function followWords() { // KuKo follows the end of your words
+    ruler.font = getComputedStyle(input).font;
+    const box = input.getBoundingClientRect(), caret = Math.min(box.width - 20, 18 + ruler.measureText(input.value).width);
+    if (document.body.classList.contains("chatting")) { kuko.goTo(box.left + caret - (form.getBoundingClientRect().left + form.clientWidth / 2), 190); kuko.lookAt(0.2, -0.9, 1600); } // tiny KuKo walks along with your words
+    else kuko.lookAt((caret / box.width) * 2 - 1, -0.9, 1600);
+  }
   input.addEventListener("input", () => {
     send.disabled = busy || !input.value.trim();
     kuko.wake();
     if (busy) return;
-    ruler.font = getComputedStyle(input).font;
-    const box = input.getBoundingClientRect(), caret = Math.min(box.width - 20, 18 + ruler.measureText(input.value).width);
-    kuko.feel("reading"); kuko.tap(); 
-    if (document.body.classList.contains("chatting")) { kuko.goTo(box.left + caret - (form.getBoundingClientRect().left + form.clientWidth / 2), 190); kuko.lookAt(0.2, -0.9, 1600); } // tiny KuKo walks along with your words
-    else kuko.lookAt((caret / box.width) * 2 - 1, -0.9, 1600);
+    kuko.feel("reading"); kuko.tap(); followWords();
     clearTimeout(typing); typing = setTimeout(() => { if (!busy) kuko.feel(input.value ? "listening" : "idle"); }, 1100);
   });
   input.addEventListener("blur", () => { if (!busy && !input.value) kuko.feel("idle"); });
@@ -458,25 +461,30 @@
     if (busy) return;
     const chat = current, before = input.value.trim();
     $("hint").textContent = ""; form.classList.add("hearing"); mic.setAttribute("aria-label", "Stop listening");
-    input.value = ""; input.placeholder = "I'm listening…"; send.disabled = true; kuko.wake(); kuko.feel("curious"); note(520, 0.12);
+    input.placeholder = "I'm listening…"; input.readOnly = true; send.disabled = true; kuko.wake(); kuko.feel("curious"); note(520, 0.12);
     let sound = null, problem = "";
-    try { sound = await ears.listen((loud) => form.style.setProperty("--loud", loud.toFixed(2))); if (!sound) problem = "I didn't hear anything. Tap the microphone and try again."; }
+    const words = (text) => { // your words, lightly, while you speak
+      if (current !== chat) return;
+      input.value = [before, text].filter(Boolean).join(" ").slice(0, 1000); input.scrollLeft = input.scrollWidth; followWords();
+    };
+    try { sound = await ears.listen((loud) => form.style.setProperty("--loud", loud.toFixed(2)), words); if (!sound) problem = "I didn't hear anything. Tap the microphone and try again."; }
     catch (error) { problem = error.name === "NotAllowedError" ? "I need the microphone to hear you. Allow it next to the web address." : error.name === "SilentMicError" ? "Your microphone is silent. Check which one your computer is using." : "I can't reach your microphone. Is another app using it?"; }
     form.classList.remove("hearing"); mic.setAttribute("aria-label", "Speak your message");
-    let text = "";
-    if (sound && current === chat) {
+    let text = sound?.text ?? "";
+    if (sound?.audio && current === chat) {
       input.placeholder = "Writing it down…"; mic.disabled = true; kuko.feel("thinking");
       try {
-        const response = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audio: sound }) });
+        const response = await fetch("/api/listen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audio: sound.audio }) });
         const data = await response.json(); if (!response.ok) throw new Error(data.error);
         text = data.text; if (!text) problem = "I couldn't catch that. Try once more?";
       } catch (error) { problem = /^KuKo /.test(error.message) ? error.message : "I couldn't write that down just now. Please try again in a moment."; }
       mic.disabled = false;
     }
-    input.placeholder = EMPTY;
+    input.placeholder = EMPTY; input.readOnly = false;
     if (current !== chat) return;
-    input.value = [before, input.value.trim(), text].filter(Boolean).join(" ").slice(0, 1000); send.disabled = !input.value;
+    input.value = [before, text].filter(Boolean).join(" ").slice(0, 1000); send.disabled = !input.value;
     $("hint").textContent = text ? "" : problem;
+    input.scrollLeft = input.scrollWidth;
     if (text) { kuko.feel("happy", 900); send.focus(); } else kuko.feel("idle"); // your words wait in the box, so you can check them
   }
   mic.addEventListener("click", hear);
